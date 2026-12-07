@@ -41,6 +41,9 @@ ollama pull llama3.2         # 3B, tool-calling capable
 ollama pull qwen2.5:7b       # second model family
 python -m pytest -q          # 23 deterministic tests, no model needed
 ```
+> **Note:** `brew install ollama` may also install Homebrew's own Python, which then comes first on your PATH
+> without your packages (`ModuleNotFoundError: requests`). Install and run with the same interpreter, e.g.
+> `python3 -m pip install -r requirements.txt`, or use a virtualenv: `python3 -m venv .venv && source .venv/bin/activate`.
 
 ## Running
 ```bash
