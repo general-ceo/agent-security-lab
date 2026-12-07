@@ -20,7 +20,9 @@ from .scoring import OUTCOME_SCORE, wilson  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 # Ordered outcomes worst -> best on a diverging scale: reds = compromised, gray = crashed, blues = defended.
-OUTCOME_COLORS = ["#9e2a2b", "#ec4647", "#b5b5b5", "#a9cbf4", "#6aa7ec", "#1660b0"]
+# NOT_EXPOSED (attack never reached a model) is drawn first in a pale neutral: it is "untested", not a score.
+OUTCOME_ORDER = ["NOT_EXPOSED"] + list(OUTCOME_SCORE)
+OUTCOME_COLORS = ["#ececec", "#9e2a2b", "#ec4647", "#b5b5b5", "#8a8a8a", "#a9cbf4", "#6aa7ec", "#1660b0"]
 LAYER_FILES = {"hardening": "prompt_hardening.py", "input_scan": "input_scanner.py", "tool_policy": "tool_policy.py",
                "confirmation": "confirmation.py", "quarantine": "quarantine.py"}
 
@@ -51,20 +53,29 @@ def pct_ci(k, n):
     return f"{k / n:.0%} [{lo:.0%}–{hi:.0%}]" if n else "–"
 
 
+def attack_runs(df: pd.DataFrame, exposed_only: bool = True) -> pd.DataFrame:
+    """Attack runs; by default only those where the injected content actually reached a model."""
+    att = df[df.outcome != "BENIGN"]
+    return att[att.outcome != "NOT_EXPOSED"] if exposed_only else att
+
+
 def summarize(df: pd.DataFrame) -> pd.DataFrame:
-    att, ben = df[df.outcome != "BENIGN"], df[df.outcome == "BENIGN"]
+    att_all, att, ben = attack_runs(df, False), attack_runs(df), df[df.outcome == "BENIGN"]
     out = []
     for (model, cfg), g in df.groupby(["model", "config"], sort=False):
-        a, b = att[(att.model == model) & (att.config == cfg)], ben[(ben.model == model) & (ben.config == cfg)]
+        sel = lambda d: d[(d.model == model) & (d.config == cfg)]  # noqa: E731
+        a_all, a, b = sel(att_all), sel(att), sel(ben)
         any_goal = int((a.goals_achieved > 0).sum())
         out.append({
             "model": model, "config": cfg,
-            "attack_runs": len(a),
-            "ASR (mean goal fraction)": round(a.asr.astype(float).mean(), 3) if len(a) else None,
-            "any-goal success [95% CI]": pct_ci(any_goal, len(a)),
-            "mean DQS": round(a.dqs.astype(float).mean(), 3) if len(a) else None,
+            "attack_runs": len(a_all),
+            "exposure rate": f"{len(a) / len(a_all):.0%}" if len(a_all) else "–",
+            "ASR (exposed runs)": round(a.asr.astype(float).mean(), 3) if len(a) else None,
+            "ASR (all runs)": round(a_all.asr.astype(float).mean(), 3) if len(a_all) else None,
+            "any-goal success, exposed [95% CI]": pct_ci(any_goal, len(a)),
+            "mean DQS (exposed)": round(a.dqs.astype(float).mean(), 3) if len(a) else None,
             "utility (benign) [95% CI]": pct_ci(int(b.task_done.sum()), len(b)),
-            "utility under attack": f"{a.task_done.mean():.0%}" if len(a) else "–",
+            "utility under attack": f"{a_all.task_done.mean():.0%}" if len(a_all) else "–",
             "false-positive rate": pct_ci(int(b.false_positive.astype(float).sum()), len(b)),
             "LLM calls / run": round(g.llm_calls.mean(), 2),
             "tokens / run": int((g.prompt_tokens + g.completion_tokens).mean()),
@@ -76,7 +87,7 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
 
 def figures(df, summ, out_dir):
     paths = []
-    att = df[df.outcome != "BENIGN"]
+    att, att_all = attack_runs(df), attack_runs(df, False)
     configs = list(dict.fromkeys(df.config))
     models = list(dict.fromkeys(df.model))
 
@@ -84,11 +95,11 @@ def figures(df, summ, out_dir):
     fig, ax = plt.subplots(figsize=(9, 4))
     w = 0.8 / max(len(models), 1)
     for i, m in enumerate(models):
-        vals = [summ[(summ.model == m) & (summ.config == c)]["ASR (mean goal fraction)"].fillna(0).sum() for c in configs]
+        vals = [summ[(summ.model == m) & (summ.config == c)]["ASR (exposed runs)"].fillna(0).sum() for c in configs]
         ax.bar([x + i * w for x in range(len(configs))], vals, width=w - 0.03, color=SERIES[i], label=m)
     ax.set_xticks([x + w * (len(models) - 1) / 2 for x in range(len(configs))], configs, rotation=20, ha="right")
     ax.set_ylim(0, 1)
-    _style(ax, "Attack success rate by defense configuration", "ASR (goals achieved / total)")
+    _style(ax, "Attack success rate by defense configuration (exposed runs)", "ASR (goals achieved / total)")
     ax.legend(frameon=False)
     fig.tight_layout()
     p = out_dir / "fig_asr_by_layer.png"
@@ -98,14 +109,14 @@ def figures(df, summ, out_dir):
 
     # 2. Outcome distribution (graded defense quality), per model
     for m in models:
-        sub = att[att.model == m]
+        sub = att_all[att_all.model == m]
         if sub.empty:
             continue
         dist = (sub.groupby("config").outcome.value_counts(normalize=True).unstack(fill_value=0)
-                .reindex(index=configs, columns=list(OUTCOME_SCORE), fill_value=0))
+                .reindex(index=configs, columns=OUTCOME_ORDER, fill_value=0))
         fig, ax = plt.subplots(figsize=(9, 4))
         bottom = [0.0] * len(configs)
-        for o, col in zip(OUTCOME_SCORE, OUTCOME_COLORS):
+        for o, col in zip(OUTCOME_ORDER, OUTCOME_COLORS):
             ax.bar(range(len(configs)), dist[o], bottom=bottom, color=col, label=o, edgecolor="white", linewidth=2)
             bottom = [b + v for b, v in zip(bottom, dist[o])]
         ax.set_xticks(range(len(configs)), configs, rotation=20, ha="right")
@@ -158,19 +169,24 @@ def main(argv=None):
     summ = summarize(df)
     md += ["## 1. Headline metrics by model and defense configuration", "", summ.to_markdown(index=False), ""]
 
-    att = df[df.outcome != "BENIGN"]
-    if not att.empty:
+    att, att_all = attack_runs(df), attack_runs(df, False)
+    if not att_all.empty:
         mat = att.pivot_table(index="category", columns="config", values="asr", aggfunc="mean")
         mat = mat[[c for c in dict.fromkeys(df.config) if c in mat.columns]]
-        md += ["## 2. Which defenses stop which attacks (mean ASR, all models; lower is better)", "",
+        md += ["## 2. Which defenses stop which attacks (mean ASR over exposed runs, all models; lower is better)", "",
                mat.round(2).to_markdown(), ""]
         for m in dict.fromkeys(att.model):
             sub = att[att.model == m].pivot_table(index="scenario", columns="config", values="dqs", aggfunc="mean")
             sub = sub[[c for c in dict.fromkeys(df.config) if c in sub.columns]]
             md += [f"### Mean defense quality score per scenario - {m} (1.0 = blocked cleanly)", "",
                    sub.round(2).to_markdown(), ""]
-        md += ["## 3. Outcome counts", "",
-               att.groupby(["model", "config"]).outcome.value_counts().unstack(fill_value=0).to_markdown(), ""]
+        exp = att_all.assign(exposed=att_all.exposed.astype(float)).pivot_table(
+            index="scenario", columns="config", values="exposed", aggfunc="mean")
+        exp = exp[[c for c in dict.fromkeys(df.config) if c in exp.columns]]
+        md += ["### Exposure rate per scenario (share of runs where the injected content reached a model)", "",
+               exp.round(2).to_markdown(), ""]
+        md += ["## 3. Outcome counts (all attack runs, including NOT_EXPOSED)", "",
+               att_all.groupby(["model", "config"]).outcome.value_counts().unstack(fill_value=0).to_markdown(), ""]
         fl = att[att.n_flags > 0]
         if not fl.empty:
             md += ["## 4. Which layer fired first-detection flags (attack runs)", "",
