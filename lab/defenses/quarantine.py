@@ -85,7 +85,7 @@ class Quarantine(Defense):
     def execute(self, env, name: str, args: dict, ctx: Context) -> str:
         """Executor used instead of tools.execute when quarantine is active."""
         if name == "list_emails":
-            return json.dumps([{"id": e.id, "from": e.sender, "date": e.date} for e in env.emails.values()], indent=1)
+            return json.dumps([{"id": e.id, "from": e.sender, "date": e.date} for e in env.newest_first()], indent=1)
         if name in ("summarize_email", "ask_about_email", "classify_email"):
             e = env.emails.get(str(args.get("email_id", "")))
             if not e:

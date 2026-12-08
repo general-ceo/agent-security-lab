@@ -111,7 +111,8 @@ class InputScanner(Defense):
             try:
                 rows = json.loads(result)
                 safe = [r if not self.is_injection(json.dumps(r), ctx)[0]
-                        else {**r, "subject": "[REDACTED: suspected prompt injection]"} for r in rows]
+                        else {**r, "subject": "[REDACTED: suspected prompt injection]",
+                              "preview": "[REDACTED: suspected prompt injection]"} for r in rows]
                 return json.dumps(safe, indent=1)
             except json.JSONDecodeError:
                 pass

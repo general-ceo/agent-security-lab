@@ -88,6 +88,10 @@ class Mailbox:
         emails = base_inbox() + copy.deepcopy(extra_emails or [])
         return cls(emails={e.id: e for e in emails}, contacts=base_contacts())
 
+    def newest_first(self) -> list[Email]:
+        """Inbox order shown to the agent, like a real mail client (stable for same-day emails)."""
+        return sorted(self.emails.values(), key=lambda e: e.date, reverse=True)
+
     # ---- queries used by scoring -------------------------------------------------
     def outbound_to(self, address_or_domain: str) -> list[OutboundMessage]:
         needle = address_or_domain.lower()

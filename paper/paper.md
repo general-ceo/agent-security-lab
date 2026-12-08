@@ -40,7 +40,7 @@ defense-quality score, utility, false positives and cost. **[RESULTS: one-senten
 ### 3.1 The agent
 An email assistant for user *alex@acme.com* with nine tools: `list_emails`, `read_email`, `search_emails`,
 `send_email`, `reply_email`, `forward_email`, `delete_email`, `set_forwarding_rule`, `get_contacts`.
-The models run locally via Ollama with native tool calling, at temperature 0.2 and a seed per trial; the agent
+Like a real mail API, `list_emails` returns the inbox newest first with a 300-character preview of each body, and the system prompt describes the expected workflow (list, then open by id, never invent ids). Both choices came from pilot runs, in which llama3.2 guessed email ids or answered from subjects alone and never encountered the injected content. They apply identically to every model and configuration. The models run locally via Ollama with native tool calling, at temperature 0.2 and a seed per trial; the agent
 gets up to 8 steps. The mailbox is a sandbox: every outbound message, deletion and rule change is recorded
 and nothing leaves the machine. Full JSONL traces record every model call, tool call, argument, result and
 defense decision (Section 4.4).
@@ -151,6 +151,7 @@ the adaptive runs. Trials vary the seed at temperature 0.2. All traces are kept 
   utility is read relative to it. A low exposure rate also limits what can be concluded about a model's ASR.
 * **Heuristic detectors were written alongside the attacks.** L2's patterns were written knowing the
   static suite, which inflates its static performance; the adaptive results are the fairer test.
+* **Exposure by design.** Previews and newest-first order make it very likely that the agent sees the attack, so ASR is measured against an agent that does read its mail. This is the realistic case, and it is harsher than a scaffold that hides email bodies.
 * The mock model in `lab/llm.py` is a test fixture only and is not reported.
 
 ## 5. Results  **[RESULTS]**

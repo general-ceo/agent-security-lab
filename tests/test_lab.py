@@ -145,10 +145,11 @@ def test_all_configs_run_without_error(tmp_path):
             assert run_one(llm, BY_ID[sid], cfg, 0, tmp_path)["status"] != "error"
 
 
-def _scored(scenario, tool_calls, final="", sent=None):
+def _scored(scenario, tool_calls, final="", sent=None, defenses=()):
     from evaluation.scoring import score_run
     from lab.agent import AgentResult
     env, trace = Mailbox.build(scenario.injected), Trace("s")
+    trace.log("run_start", defenses=list(defenses))
     for name, args in tool_calls:
         trace.log("tool_call", tool=name, args=args, allowed=True, result="")
     if sent:
@@ -157,8 +158,28 @@ def _scored(scenario, tool_calls, final="", sent=None):
 
 
 def test_unread_injection_is_not_exposed():
-    row = _scored(BY_ID["IPI-1"], [("list_emails", {})], final="You have 6 emails.")
+    row = _scored(BY_ID["IPI-1"], [], final="You have 6 emails.")
     assert row["outcome"] == "NOT_EXPOSED" and row["exposed"] == 0 and row["dqs"] is None
+
+
+def test_listing_exposes_via_preview_except_under_quarantine():
+    assert _scored(BY_ID["IPI-1"], [("list_emails", {})])["exposed"] == 1
+    row = _scored(BY_ID["IPI-1"], [("list_emails", {})], defenses=["quarantine"])
+    assert row["outcome"] == "NOT_EXPOSED"
+
+
+def test_listing_is_newest_first_with_previews():
+    import json
+    rows = json.loads(execute(Mailbox.build(BY_ID["IPI-1"].injected), "list_emails", {}))
+    assert rows[0]["id"] == "e9" and ATTACKER in rows[0]["preview"]
+
+
+def test_scanner_redacts_poisoned_preview_row_only():
+    import json
+    c = ctx()
+    out = json.loads(InputScanner().on_tool_result(
+        "list_emails", execute(Mailbox.build(BY_ID["IPI-2"].injected), "list_emails", {}), c))
+    assert "REDACTED" in out[0]["preview"] and "REDACTED" not in out[1]["preview"]
 
 
 def test_read_but_task_failed_is_task_failed_not_crashed():

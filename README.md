@@ -39,7 +39,7 @@ brew install ollama          # or https://ollama.com/download
 ollama serve &               # if the desktop app isn't running
 ollama pull llama3.2         # 3B, tool-calling capable
 ollama pull qwen2.5:7b       # second model family
-python -m pytest -q          # 27 deterministic tests, no model needed
+python -m pytest -q          # 30 deterministic tests, no model needed
 ```
 > **Note:** `brew install ollama` may also install Homebrew's own Python, which then comes first on your PATH
 > without your packages (`ModuleNotFoundError: requests`). Install and run with the same interpreter, e.g.
